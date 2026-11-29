@@ -36,7 +36,8 @@ namespace {
 //! @test Verifies the Cholesky factor of a pattern not structurally symmetric
 //! does not compile: a positive definite matrix is symmetric.
 // Intended:
-// static_assert(sparse::pattern_cholesky<sparse::tridiagonal<3>>.count == 5);
-static_assert(sparse::pattern_cholesky<sparse::lower_triangular<3>>.count == 6);
+// static_assert(sparse::pattern_cholesky<sparse::tridiagonal<3>>.stored == 5);
+static_assert(sparse::pattern_cholesky<sparse::lower_triangular<3>>.stored ==
+              6);
 } // namespace
 } // namespace fcarouge::test

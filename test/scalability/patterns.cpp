@@ -41,13 +41,13 @@ namespace {
 inline constexpr std::size_t size{100};
 inline constexpr auto wide{sparse::tridiagonal<size>};
 
-static_assert(wide.count == 298);
+static_assert(wide.stored == 298);
 static_assert(sparse::pattern_transpose<wide> == wide);
 static_assert(sparse::pattern_union<wide, sparse::diagonal<size>> == wide);
 static_assert(sparse::pattern_intersection<wide, sparse::diagonal<size>> ==
               sparse::diagonal<size>);
 static_assert(sparse::product_term_count<wide, wide> == 890);
-static_assert(sparse::pattern_product<wide, wide>.count == 494);
+static_assert(sparse::pattern_product<wide, wide>.stored == 494);
 
 //! @test Verifies the transposition and the product of patterns are linear in
 //! their stored elements, not in the elementary products, at the scale of a

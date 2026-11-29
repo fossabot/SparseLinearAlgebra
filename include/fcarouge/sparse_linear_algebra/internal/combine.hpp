@@ -67,7 +67,8 @@ template <typename Type, auto Lhs, auto Rhs>
   // combination is a loop over the stored elements, which the compilers
   // vectorize, rather than a walk through a table of indexes.
   if constexpr (Lhs == Rhs) {
-    for (std::size_t i{0}; i < Lhs.count; ++i) {
+    for (std::size_t i{0};
+         i < sparse_linear_algebra::internal::position_count<Lhs>; ++i) {
       result.values[i] = both(lhs.values[i], rhs.values[i]);
     }
   } else {

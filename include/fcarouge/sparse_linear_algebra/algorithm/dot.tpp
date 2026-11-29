@@ -63,7 +63,9 @@ inline constexpr std::size_t dot_fold_term_count{
 //!
 //! @details Each elementary product is a separate expression of compile-time
 //! indexes, rather than a loop over a table of indexes loaded from memory. The
-//! products add to the partial sum in the order of the stored elements.
+//! products add to the partial sum in the order of the stored elements; the
+//! first run starts the sum with its first product, and ignores the partial
+//! sum.
 template <auto Lhs, auto Rhs, std::size_t Fold, typename Type,
           std::size_t... Terms>
 [[nodiscard]] constexpr auto dot_fold(const Type &sum,
@@ -76,12 +78,22 @@ template <auto Lhs, auto Rhs, std::size_t Fold, typename Type,
   constexpr const auto &table{dot_terms<Lhs, Rhs>};
   constexpr std::size_t first{Fold * fold_size};
 
-  return (sum + ... +
-          (lhs.values[table[first + Terms].lhs] *
-           rhs.values[table[first + Terms].rhs]));
+  // The first product starts the sum: no addition to a zero, which would turn
+  // a negative zero product into a positive zero.
+  if constexpr (Fold == 0) {
+    static_cast<void>(sum);
+
+    return (... + (lhs.values[table[first + Terms].lhs] *
+                   rhs.values[table[first + Terms].rhs]));
+  } else {
+    return (sum + ... +
+            (lhs.values[table[first + Terms].lhs] *
+             rhs.values[table[first + Terms].rhs]));
+  }
 }
 
-//! @brief A dot product, the sum of all its elementary products from zero.
+//! @brief A dot product, the sum of all its elementary products from the
+//! first, or zero without any.
 template <auto Lhs, auto Rhs, typename Type, std::size_t... Folds>
 [[nodiscard]] constexpr auto dot_product(const sparse_matrix<Type, Lhs> &lhs,
                                          const sparse_matrix<Type, Rhs> &rhs,
@@ -113,10 +125,16 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
            Lhs.rows * Lhs.columns == Rhs.rows * Rhs.columns)
 [[nodiscard]] constexpr auto dot(const sparse_matrix<Type, Lhs> &lhs,
                                  const sparse_matrix<Type, Rhs> &rhs) -> Type {
-  return sparse_linear_algebra::internal::dot_product(
-      lhs, rhs,
-      std::make_index_sequence<
-          sparse_linear_algebra::internal::dot_fold_count<Lhs, Rhs>>{});
+  if constexpr (sparse_linear_algebra::internal::is_plain<Lhs> and
+                sparse_linear_algebra::internal::is_plain<Rhs>) {
+    return sparse_linear_algebra::internal::dot_product(
+        lhs, rhs,
+        std::make_index_sequence<
+            sparse_linear_algebra::internal::dot_fold_count<Lhs, Rhs>>{});
+  } else {
+    return dot(sparse_linear_algebra::internal::expand(lhs),
+               sparse_linear_algebra::internal::expand(rhs));
+  }
 }
 } // namespace fcarouge
 

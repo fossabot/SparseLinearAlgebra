@@ -112,22 +112,22 @@ class sparse_matrix;
 | Member Variable | Definition |
 | --- | --- |
 | `structure` | Static. The sparsity pattern of the matrix. |
-| `values` | The `std::array` of the stored elements, zero-initialized, in row-major order. |
+| `values` | The `std::array` of the stored elements, zero-initialized, in the row-major order of their first positions. |
 
 #### Member Functions
 
 | Member Function | Definition |
 | --- | --- |
 | `(default constructor)` | Construct a zero matrix. |
-| `(explicit constructor)` | Construct from every stored element, in row-major order. Each one is exactly of `Type`, and there is at least one. |
-| `(explicit constructor)` | Construct from every row, each a braced list of every column: each stored element exactly of `Type`, each structural zero the [`0_o` literal](#structural-zero-literal). |
-| `(conversion constructor)` | Implicitly convert from a matrix of the same element type and shape, whose stored positions this pattern all stores. |
-| `at<Row, Column>()` | Access the stored element at the compile-time position, by reference. Only for a stored element. |
-| `at<Row, Column>() const` | Read the element at the compile-time position, by value. A structural zero reads as `Type{}`. |
-| `operator[row, column] const` | Read the element at the run-time position, by value. A structural zero reads as `Type{}`. |
-| `operator[row, column]` | Access the element at the run-time position, by reference. Only without a structural zero. |
-| `operator[std::integral_constant<std::size_t, Row>, std::integral_constant<std::size_t, Column>]` | Access the stored element at the compile-time position, by reference. Only for a stored element. The generic access of a linear algebra library by compile-time position. |
-| `operator[std::integral_constant<std::size_t, Row>, std::integral_constant<std::size_t, Column>] const` | Read the element at the compile-time position, by value. A structural zero reads as `Type{}`. The generic read of a linear algebra library by compile-time position. |
+| `(explicit constructor)` | Construct from every stored element, in the row-major order of their first positions. Each one is exactly of `Type`, and there is at least one. |
+| `(explicit constructor)` | Construct from every row, each a braced list of every column: the first position of each stored element exactly of `Type`, another position reading it the [`_m` placeholder](#mirror-placeholder), each structural constant its [`_c` literal](#structural-constant-literal), each structural zero `0_c` or the [`0_o` literal](#structural-zero-literal). |
+| `(conversion constructor)` | Implicitly convert from a matrix of the same element type and shape whose every value this pattern represents: the same structural constants, and the positions sharing a stored element of this pattern reading the same stored element of the other the same way. A symmetric matrix converts to a dense one, not the other way around. |
+| `at<Row, Column>()` | Access the stored element at the compile-time position, by reference. Only for a position reading its stored element as is. |
+| `at<Row, Column>() const` | Read the element at the compile-time position, by value. A structural constant reads as its value, a structural zero as `Type{}`, a mirror as its stored element, negated or conjugated as it reads it. |
+| `operator[row, column] const` | Read the element at the run-time position, by value, as `at<Row, Column>() const`. |
+| `operator[row, column]` | Access the element at the run-time position, by reference. Only when every position reads a stored element as is: a dense, symmetric, or Toeplitz pattern. |
+| `operator[std::integral_constant<std::size_t, Row>, std::integral_constant<std::size_t, Column>]` | Access the stored element at the compile-time position, by reference. Only for a position reading its stored element as is. The generic access of a linear algebra library by compile-time position. |
+| `operator[std::integral_constant<std::size_t, Row>, std::integral_constant<std::size_t, Column>] const` | Read the element at the compile-time position, by value, as `at<Row, Column>() const`. The generic read of a linear algebra library by compile-time position. |
 
 ### Class Pattern
 
@@ -138,6 +138,15 @@ The positions of the stored elements of a matrix. A structural type, usable as a
 ```cpp
 namespace fcarouge::sparse {
 struct position;
+
+struct element;
+
+struct entry;
+
+struct mirror;
+
+template <long long Value>
+struct structural_constant;
 
 inline constexpr std::size_t absent;
 
@@ -158,7 +167,7 @@ inline constexpr shape_t<Rows, Columns> shape;
 | --- | --- |
 | `Rows` | The count of rows of the matrix. |
 | `Columns` | The count of columns of the matrix. |
-| `Count` | The count of stored elements of the matrix. |
+| `Count` | The count of listed positions of the matrix: the positions of its stored elements, their mirrors, and its structural constants other than zero. |
 
 #### Member Variables
 
@@ -166,18 +175,21 @@ inline constexpr shape_t<Rows, Columns> shape;
 | --- | --- |
 | `rows` | The count of rows. |
 | `columns` | The count of columns. |
-| `count` | The count of stored elements. |
-| `positions` | The `std::array` of the stored positions, in row-major order. A `position` has a `row` and a `column`. |
+| `stored` | The count of stored elements: the values in memory. |
+| `constants` | The count of structural constants, structural zeros included: the positions reading no stored element. |
+| `positions` | The `std::array` of the listed positions, in row-major order. A `position` has a `row` and a `column`. |
+| `elements` | The `std::array` of how each listed position reads its value, in the order of the positions. An `element` is a structural `constant` of a `value`, or the stored element of a `slot`, `negated`, `conjugated`, or both. The first position of each stored element in row-major order reads it as is, and the stored elements are numbered in the row-major order of their first positions. |
 
 #### Member Functions
 
 | Member Function | Definition |
 | --- | --- |
-| `(constructor)` | Construct from the shape of the matrix, `shape<R, C>`, and the stored positions or a predicate: see [Patterns](#patterns). Not default-constructible, and not an aggregate. |
-| `lower_bound(position)` | The index of the first stored position not before the given one. |
-| `index_of(row, column)` | The index of the stored element at the given position, or `absent` for a structural zero. |
-| `stores(row, column)` | Whether the given position is a stored element. |
-| `operator==` | Whether two patterns, of any sizes, store the same positions of the same shape. |
+| `(constructor)` | Construct from the shape of the matrix, `shape<R, C>`, and the listed entries or a predicate: see [Patterns](#patterns). Not default-constructible, and not an aggregate. |
+| `lower_bound(position)` | The index of the first listed position not before the given one. |
+| `element_at(row, column)` | How the given position reads its value: a structural zero when it is not listed. |
+| `index_of(row, column)` | The index of the stored element the given position reads, shared by its mirrors, or `absent` for a structural constant. |
+| `stores(row, column)` | Whether the given position reads a stored element. |
+| `operator==` | Whether two patterns, of any sizes, list the same positions of the same shape, reading their values the same way. |
 
 ### Patterns
 
@@ -186,7 +198,7 @@ A pattern is constructed at compile time from the shape of its matrix, `shape<R,
 | Pattern | Example | Definition |
 | --- | --- | --- |
 | `pattern{shape<R, C>}` | ![A 4 by 6 pattern without position.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/make_pattern_empty.svg) | No position. |
-| `pattern{shape<R, C>, {{i, j}, ...}}` | ![A 4 by 6 pattern of five listed positions.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/make_pattern_listed.svg) | The listed positions, in any order. A duplicate or out-of-range position does not compile. |
+| `pattern{shape<R, C>, {{i, j}, ...}}` | ![A 4 by 6 pattern of five listed positions.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/make_pattern_listed.svg) | The listed positions, in any order, each a stored element of its own, `{i, j}`, a structural constant, `{i, j, 1_c}`, or the mirror of another position, `{i, j, mirror_of(k, l)}`, `{i, j, -mirror_of(k, l)}`, `{i, j, conj(mirror_of(k, l))}`. A duplicate or out-of-range position, a constant of zero, or a mirror of a position that is not a stored element of its own does not compile. |
 | `pattern{shape<R, C>, predicate}` | ![A 4 by 6 pattern of the positions whose row and column sum to a multiple of three.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/generate.svg) | The positions satisfying a stateless predicate of a row and a column. |
 | `dense<R, C>` | ![A dense 4 by 6 pattern: every position.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/dense.svg) | Every position: a matrix without structural zeros. |
 | `zero<R, C>` | ![A zero 4 by 6 pattern: no position.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/zero.svg) | No position: the zero matrix. |
@@ -195,6 +207,13 @@ A pattern is constructed at compile time from the shape of its matrix, `shape<R,
 | `tridiagonal<N>` | ![A 6 by 6 tridiagonal pattern.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/tridiagonal.svg) | The three central diagonals of a square matrix. |
 | `lower_triangular<N>` | ![A 6 by 6 lower triangular pattern.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/lower_triangular.svg) | The main diagonal and below of a square matrix. |
 | `upper_triangular<N>` | ![A 6 by 6 upper triangular pattern.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern/upper_triangular.svg) | The main diagonal and above of a square matrix. |
+| `symmetric<Pattern>` | | The positions of a structurally symmetric pattern, each below the main diagonal reading the stored element of its transposed position: a symmetric matrix stores its upper triangle only. |
+| `skew_symmetric<Pattern>` | | As `symmetric`, each position below the main diagonal reading the negated stored element, and the main diagonal a structural zero. |
+| `hermitian<Pattern>` | | As `symmetric`, each position below the main diagonal reading the conjugated stored element. |
+| `skew_hermitian<Pattern>` | | As `symmetric`, each position below the main diagonal reading the negated conjugated stored element. |
+| `toeplitz<Pattern>` | | The positions of a pattern, those of a diagonal sharing the stored element of its first position. |
+| `scalar<N>` | | One stored element on the main diagonal of a square matrix. |
+| `identity<N>` | | The structural constant one on the main diagonal of a square matrix, and no stored element. |
 
 The examples draw the stored positions filled and the structural zeros empty: the listed positions `{{0, 1}, {1, 4}, {2, 0}, {2, 3}, {3, 5}}`, the predicate `(i + j) % 3 == 0`, and the band `banded<6, 6, 1, 2>`.
 
@@ -204,10 +223,13 @@ The operations use these compile-time computations to find which positions of th
 
 | Variable | Example | Definition |
 | --- | --- | --- |
-| `pattern_union<Lhs, Rhs>` | ![The union of a first row and a last column: the first row and the last column.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_union.svg) | The positions stored by either pattern. It is the pattern of a sum or a difference. Both patterns have the same shape. |
-| `pattern_intersection<Lhs, Rhs>` | ![The intersection of a lower and an upper triangular pattern: the diagonal.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_intersection.svg) | The positions stored by both patterns. Both patterns have the same shape. |
-| `pattern_transpose<Pattern>` | ![The transpose of a 2 by 3 pattern: a 3 by 2 pattern.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_transpose.svg) | The pattern with its rows and columns swapped. |
-| `pattern_product<Lhs, Rhs>` | ![The product of two tridiagonal patterns: a band of two sub-diagonals and two super-diagonals.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_product.svg) | The pattern of the matrix product `Lhs * Rhs`. A position is stored when at least one elementary product adds to it, even if the values could cancel out at run time. |
+| `pattern_union<Lhs, Rhs>` | ![The union of a first row and a last column: the first row and the last column.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_union.svg) | The positions listed by either pattern, each a stored element of its own. It is the pattern of a sum or a difference of patterns of stored elements of their own. Both patterns have the same shape. |
+| `pattern_sum<Lhs, Rhs>`, `pattern_difference<Lhs, Rhs>` | | The pattern of a sum, or a difference: their union, for patterns of stored elements of their own, and otherwise the [structure](#structure) of the result, from the values of its positions. |
+| `pattern_negation<Pattern>` | | The pattern of a negation: the same, its structural constants negated. |
+| `pattern_scaled<Pattern>` | | The pattern of a scaling by a scalar, or a division by one: the same, for a pattern of stored elements of its own, and otherwise the structure of the result, its constants becoming stored elements: the identity scaled is a scalar matrix. |
+| `pattern_intersection<Lhs, Rhs>` | ![The intersection of a lower and an upper triangular pattern: the diagonal.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_intersection.svg) | The positions listed by both patterns, each a stored element of its own. Both patterns have the same shape. |
+| `pattern_transpose<Pattern>` | ![The transpose of a 2 by 3 pattern: a 3 by 2 pattern.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_transpose.svg) | The pattern with its rows and columns swapped, of the structure of the transposed matrix: a symmetric pattern is its own transpose. |
+| `pattern_product<Lhs, Rhs>` | ![The product of two tridiagonal patterns: a band of two sub-diagonals and two super-diagonals.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_product.svg) | The pattern of the matrix product `Lhs * Rhs`. A position is listed when at least one elementary product adds to it, even if the values could cancel out at run time. Of patterns with structural constants or shared elements, the structure of the product: the identity times a symmetric matrix is symmetric, while the product of two symmetric matrices is not. |
 | `product_term_count<Lhs, Rhs>` | ![The product of two 3 by 3 tridiagonal patterns: 17 elementary products.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/product_term_count.svg) | The count of elementary products of the matrix product `Lhs * Rhs`. The example shows the count reaching each position. |
 | `structural_rank<Pattern>` | ![A pattern of structural rank 2.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/structural_rank.svg) | The most stored positions that can be picked with no two in the same row or column. When a square pattern's structural rank is below its size, every matrix of that pattern is singular, whatever its values. |
 | `pattern_quotient<Lhs, Rhs>` | ![The division of a row of one position by an upper triangular pattern: a full row.](https://francoiscarouge.github.io/SparseLinearAlgebra/sparse_linear_algebra/pattern_algebra/pattern_quotient.svg) | The pattern of the division `Lhs / Rhs`: the `x` solving `x * Rhs = Lhs`. `Rhs` is square, of full structural rank. A position is stored when solving the equation reaches it. |
@@ -235,20 +257,61 @@ const sparse_matrix<double, lower_triangular<2>> value{{1., 0_o}, //
                                                        {2., 3.}}; //
 ```
 
+### Structural Constant Literal
+
+```cpp
+namespace fcarouge::literals {
+template <char... Characters>
+[[nodiscard]] consteval auto operator""_c() noexcept;
+}
+```
+
+The value of a structural constant, an integer known at compile time, in a construction from every row, and of a listed position of a pattern: `1_c`, `0_c`, negated `-1_c`. Another value, even of the same constant, does not compile. The literal is a decimal integer only: `1.5_c` does not compile.
+
+### Mirror Placeholder
+
+```cpp
+namespace fcarouge::literals {
+inline constexpr /* unspecified */ _m;
+}
+```
+
+The value of a position reading the stored element of an earlier position, in a construction from every row: the value is given once, at the first position of its stored element in row-major order. A value at a mirrored position does not compile, nor does `_m` at the first position of a stored element.
+
+```cpp
+using literals::_m;
+using literals::operator""_c;
+
+const sparse_matrix<double, symmetric<dense<3, 3>>> covariance{{4., 1., 0.5}, //
+                                                              {_m, 9., 2.},  //
+                                                              {_m, _m, 1.}};
+
+constexpr pattern motion{shape<2, 2>, {{0, 0, 1_c}, {0, 1}, {1, 1, 1_c}}};
+
+const sparse_matrix<double, motion> transition{{1_c, 0.01}, //
+                                               {0_c, 1_c}};
+```
+
 ### Element Access
 
-A structural zero has nothing to refer to. A read is by value, and a write that would be lost does not compile, whatever the value. A pattern without a structural zero is an ordinary dense storage.
+A structural constant has nothing to refer to, nor a position reading its stored element negated or conjugated. A read is by value, and a write that would be lost does not compile, whatever the value. A position reading its stored element as is refers to it, shared with its mirrors: a write to either writes both, and the last write wins. A pattern without a structural constant or a shared element is an ordinary dense storage.
 
-| Access | Stored Element | Structural Zero |
-| --- | --- | --- |
-| Read: `at<i, j>()`, `operator[i, j]` | Yes. | Yes, by value. A zero of the element type. |
-| Write: `at<i, j>() = value` | Yes. | Does not compile. |
-| Write: `operator[i, j] = value` | Without a structural zero only: its position is only known at run time. | Does not compile. |
-| Construction from the stored elements | Yes, in row-major order. | Takes no value. |
-| Construction from every row | Yes, of exactly `Type`. | Yes, `0_o`. |
-| Conversion from a matrix of a narrower pattern | Yes. | Yes, zero. |
+| Access | Stored Element, as Is | Mirror, Negated or Conjugated | Structural Constant |
+| --- | --- | --- | --- |
+| Read: `at<i, j>()`, `operator[i, j]` | Yes. | Yes, by value, negated or conjugated. | Yes, by value. Its value, a zero of the element type for a structural zero. |
+| Write: `at<i, j>() = value` | Yes. | Does not compile. | Does not compile. |
+| Write: `operator[i, j] = value` | When every position reads a stored element as is only: its position is only known at run time. | Does not compile. | Does not compile. |
+| Construction from the stored elements | Yes, in the row-major order of their first positions. | Takes no value. | Takes no value. |
+| Construction from every row | Yes, of exactly `Type` at its first position, `_m` at another. | Yes, `_m`. | Yes, its `_c` literal, or `0_o` for a structural zero. |
+| Conversion from a matrix of a pattern it represents | Yes. | Yes. | Yes. |
 
-The rejections of the writes and of the constructions are compile errors, which a `requires` expression detects. To ask whether a position can be written, use `decltype(value)::structure.stores(i, j)`.
+The rejections of the writes and of the constructions are compile errors, which a `requires` expression detects. To ask whether a position can be written, use `decltype(value)::structure.element_at(i, j)`.
+
+### Structure
+
+An operation on matrices with structural constants or shared elements computes the structure of its result at compile time, from the symbolic value of each of its positions: a sum of products of the operands' stored elements and constants. A value of constants only is a structural constant, a zero a structural zero, and positions of the same value, up to a negation, a conjugation, or both, share a stored element: the sum of two symmetric matrices is symmetric, of two skew-symmetric ones skew-symmetric, and of a symmetric and a skew-symmetric one dense. The result stores the value of the first position of each of its stored elements. Of operands of stored elements of their own only, nothing is computed: their results are of the pattern algebra of their positions.
+
+A structure that depends on the operands being the same object is not found: the type of `f * p * transposed(f)` cannot tell it from `f * p * transposed(g)`, and is not symmetric.
 
 ### Operations
 
@@ -256,13 +319,13 @@ The operations below are supported, each as a function or an operator of the `fc
 
 | Operation | Result Pattern | Run-Time Complexity |
 | --- | --- | --- |
-| `+`, binary `-` | The union of the patterns, of the same shape. | `O(K)` of the result. |
-| Unary `-` | The same pattern. | `O(K)`. |
-| `*`, of matrices and vectors | The structural product of the patterns. | `O(K + T)` of the result. |
-| `*`, `/`, by a scalar | The same pattern. | `O(K)`. |
+| `+`, binary `-` | The union of the patterns, of the same shape, or the [structure](#structure) of the result. | `O(K)` of the result. |
+| Unary `-` | The same pattern, its structural constants negated. | `O(K)`. |
+| `*`, of matrices and vectors | The structural product of the patterns, or the structure of the result. | `O(K + T)` of the result. |
+| `*`, `/`, by a scalar | The same pattern, or the structure of the result. | `O(K)`. |
 | `/`, of matrices, the quotient `x` of `x * rhs = lhs` | The structural quotient of the patterns, by a square denominator of full structural rank. | `O(K + T)` of the operands, the result, and the terms coupling the blocks of the denominator's block triangular form, plus `O(B³)` for each irreducible diagonal block of `B` unknowns, which is eliminated dense, with partial pivoting. A diagonal or a triangular denominator is a substitution. |
 | `==` | Not applicable. Compares every position of the same shape: a structural zero equals a stored zero. | `O(K)` of the union. |
-| `transposed` | The transposed pattern. Returns a matrix, not a view. | `O(K)`. |
+| `transposed` | The transposed pattern, of the structure of the transposed matrix. Returns a matrix, not a view. | `O(K)`. |
 | `dot` | Not applicable. Returns an element. Vectors of the same size, of any orientation. | `O(K)`, of the elements stored by both vectors. |
 | `matrix_frob_norm` | Not applicable. Returns an element. Floating-point elements only. | `O(K)`. |
 | `matrix_one_norm` | Not applicable. Returns an element, the largest absolute column sum. | `O(K + C)`. |
@@ -307,6 +370,10 @@ The library serves fixed-size computations whose structure is known at compile t
 
 - A pattern is structural: elements cancelling out at run time stay stored.
 - A structural zero stays an exact zero, for which no term exists. Unlike a dense computation, a non-finite operand does not propagate through it: `0 * infinity` is never computed, and is not a not-a-number value.
+- A sum of elementary products, of a matrix or a dot product, starts at its first product rather than adding it to a zero: a negative zero product stays a negative zero, and no addition is spent on the zero.
+- An operation on matrices with structural constants or shared elements evaluates the values of the listed positions of its operands, then the operation of patterns of stored elements of their own, then keeps the values of the first positions of its result's stored elements. A mirror negated or conjugated reads its stored element transformed: it may differ from the same position computed on its own by the sign of a zero, `-(x - x)` being `-0` where `(-x) - (-x)` is `+0`, and by nothing else.
+- The conjugate of an element is that of a `conj` function found by argument-dependent lookup, as `std::conj` of `std::complex`, and the element itself otherwise: a real Hermitian matrix reads as a symmetric one.
+- A structural constant is an integer, its value of the element type the sum of the powers of two of its binary expansion, of the element one.
 - A matrix division eliminates each irreducible diagonal block of its denominator dense, with partial pivoting: within such a block, a structural zero takes part in the elimination as a zero. A block of a single unknown, every block of a diagonal or a triangular denominator, computes no structural zero.
 - A matrix converts implicitly to a pattern storing all of its positions, and never to a narrower one, which could lose an element. Matrices of different element types do not mix: a conversion must be decided by the user.
 - `sizeof` of a matrix with stored elements is that of its `std::array` of stored elements. A matrix of an empty pattern still occupies the storage of an empty `std::array`, which is not guaranteed to be nothing.

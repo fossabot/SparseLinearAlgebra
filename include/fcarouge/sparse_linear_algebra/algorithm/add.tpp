@@ -55,17 +55,27 @@ namespace fcarouge {
 //!
 //! @details The result stores the union of the terms' patterns. An element
 //! stored by both terms costs one addition, an element stored by one term only
-//! is copied.
+//! is copied. Of terms with structural constants or shared elements, the
+//! result is of their structure, `pattern_sum`, computed from the values of
+//! their positions.
 //!
 //! @complexity Linear in the count of stored elements of the result.
 template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
   requires(Lhs.rows == Rhs.rows and Lhs.columns == Rhs.columns)
 [[nodiscard]] constexpr auto operator+(const sparse_matrix<Type, Lhs> &lhs,
                                        const sparse_matrix<Type, Rhs> &rhs)
-    -> sparse_matrix<Type, sparse::pattern_union<Lhs, Rhs>> {
-  return sparse_linear_algebra::internal::combine(
-      lhs, rhs, sparse_linear_algebra::internal::sum<Type>,
-      sparse_linear_algebra::internal::identity<Type>);
+    -> sparse_matrix<Type, sparse::pattern_sum<Lhs, Rhs>> {
+  if constexpr (sparse_linear_algebra::internal::is_plain<Lhs> and
+                sparse_linear_algebra::internal::is_plain<Rhs>) {
+    return sparse_linear_algebra::internal::combine(
+        lhs, rhs, sparse_linear_algebra::internal::sum<Type>,
+        sparse_linear_algebra::internal::identity<Type>);
+  } else {
+    return sparse_linear_algebra::internal::compress<
+        sparse::pattern_sum<Lhs, Rhs>>(
+        sparse_linear_algebra::internal::expand(lhs) +
+        sparse_linear_algebra::internal::expand(rhs));
+  }
 }
 } // namespace fcarouge
 

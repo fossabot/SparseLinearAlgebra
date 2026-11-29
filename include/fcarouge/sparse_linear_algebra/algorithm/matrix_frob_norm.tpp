@@ -53,13 +53,17 @@ namespace fcarouge {
 template <std::floating_point Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto
 matrix_frob_norm(const sparse_matrix<Type, Pattern> &value) -> Type {
-  Type result{};
+  if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    Type result{};
 
-  for (const Type &element : value.values) {
-    result += element * element;
+    for (const Type &element : value.values) {
+      result += element * element;
+    }
+
+    return sparse_linear_algebra::internal::square_root(result);
+  } else {
+    return matrix_frob_norm(sparse_linear_algebra::internal::expand(value));
   }
-
-  return sparse_linear_algebra::internal::square_root(result);
 }
 } // namespace fcarouge
 

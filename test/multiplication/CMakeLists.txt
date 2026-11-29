@@ -32,3 +32,4 @@ For more information, please refer to <https://unlicense.org> ]]
 fail("scalar_type_fail")
 fail("shape_fail")
 pass("multiplication")
+pass("signed_zero")

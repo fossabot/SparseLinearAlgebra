@@ -111,7 +111,7 @@ namespace {
   const sparse_matrix<double, first_element> column{2.};
   const auto image{band * column};
 
-  static_assert(decltype(image)::structure.count == 2);
+  static_assert(decltype(image)::structure.stored == 2);
   assert((image.at<0, 0>() == 2.));
   assert((image.at<1, 0>() == 6.));
   assert((image.at<2, 0>() == 0.));
@@ -123,8 +123,8 @@ namespace {
   const auto inner{row_vector * column_vector};
   const auto outer{column_vector * row_vector};
 
-  static_assert(decltype(inner)::structure.count == 1);
-  static_assert(decltype(outer)::structure.count == 4);
+  static_assert(decltype(inner)::structure.stored == 1);
+  static_assert(decltype(outer)::structure.stored == 4);
   assert((inner.at<0, 0>() == 15.));
   assert((outer.at<0, 0>() == 15.));
   assert((outer.at<0, 2>() == 20.));
@@ -142,7 +142,7 @@ namespace {
   // A zero matrix absorbs.
   const auto none{band * sparse_matrix<double, sparse::zero<3, 3>>{}};
 
-  static_assert(decltype(none)::structure.count == 0);
+  static_assert(decltype(none)::structure.stored == 0);
   assert((none.at<1, 1>() == 0.));
 
   return 0;

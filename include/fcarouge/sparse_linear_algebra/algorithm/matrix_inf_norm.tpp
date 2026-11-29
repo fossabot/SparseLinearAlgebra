@@ -50,24 +50,28 @@ namespace fcarouge {
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto
 matrix_inf_norm(const sparse_matrix<Type, Pattern> &value) -> Type {
-  constexpr const auto &bounds{
-      sparse_linear_algebra::internal::row_bounds<Pattern>};
-  Type result{};
+  if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    constexpr const auto &bounds{
+        sparse_linear_algebra::internal::row_bounds<Pattern>};
+    Type result{};
 
-  // The stored elements of a row are contiguous: each row sum accumulates in
-  // turn, rather than into an array of sums indexed by the row of each
-  // position.
-  for (std::size_t row{0}; row < Pattern.rows; ++row) {
-    Type sum{};
+    // The stored elements of a row are contiguous: each row sum accumulates in
+    // turn, rather than into an array of sums indexed by the row of each
+    // position.
+    for (std::size_t row{0}; row < Pattern.rows; ++row) {
+      Type sum{};
 
-    for (std::size_t i{bounds[row]}; i < bounds[row + 1]; ++i) {
-      sum += sparse_linear_algebra::internal::absolute(value.values[i]);
+      for (std::size_t i{bounds[row]}; i < bounds[row + 1]; ++i) {
+        sum += sparse_linear_algebra::internal::absolute(value.values[i]);
+      }
+
+      result = result < sum ? sum : result;
     }
 
-    result = result < sum ? sum : result;
+    return result;
+  } else {
+    return matrix_inf_norm(sparse_linear_algebra::internal::expand(value));
   }
-
-  return result;
 }
 } // namespace fcarouge
 

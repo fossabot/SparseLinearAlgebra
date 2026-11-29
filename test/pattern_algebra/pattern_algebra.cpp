@@ -51,7 +51,7 @@ inline constexpr pattern first_row{shape<3, 3>, {{0, 0}, {0, 1}, {0, 2}}};
 inline constexpr pattern last_column{shape<3, 3>, {{0, 2}, {1, 2}, {2, 2}}};
 
 //! @test Verifies the union, and that it is commutative and idempotent.
-static_assert(pattern_union<first_row, last_column>.count == 5);
+static_assert(pattern_union<first_row, last_column>.stored == 5);
 static_assert(pattern_union<first_row, last_column> ==
               pattern_union<last_column, first_row>);
 static_assert(pattern_union<first_row, first_row> == first_row);
@@ -63,7 +63,7 @@ static_assert(pattern_union<lower_triangular<3>, upper_triangular<3>> ==
 //! @test Verifies the intersection.
 static_assert(pattern_intersection<first_row, last_column> ==
               pattern{shape<3, 3>, {{0, 2}}});
-static_assert(pattern_intersection<first_row, sparse::zero<3, 3>>.count == 0);
+static_assert(pattern_intersection<first_row, sparse::zero<3, 3>>.stored == 0);
 static_assert(pattern_intersection<lower_triangular<3>, upper_triangular<3>> ==
               diagonal<3>);
 
@@ -91,16 +91,16 @@ static_assert(pattern_product<lower_triangular<3>, upper_triangular<3>> ==
               sparse::dense<3, 3>);
 
 //! @test Verifies a structural zero annihilates the product.
-static_assert(pattern_product<sparse::zero<3, 3>, sparse::dense<3, 3>>.count ==
+static_assert(pattern_product<sparse::zero<3, 3>, sparse::dense<3, 3>>.stored ==
               0);
-static_assert(pattern_product<sparse::dense<3, 3>, sparse::zero<3, 3>>.count ==
+static_assert(pattern_product<sparse::dense<3, 3>, sparse::zero<3, 3>>.stored ==
               0);
 
 //! @test Verifies the product of two non-empty patterns that never meet.
 inline constexpr pattern first_column{shape<2, 2>, {{0, 0}, {1, 0}}};
 inline constexpr pattern second_row{shape<2, 2>, {{1, 0}, {1, 1}}};
 
-static_assert(pattern_product<first_column, second_row>.count == 0);
+static_assert(pattern_product<first_column, second_row>.stored == 0);
 
 //! @test Verifies the product's shape.
 static_assert(pattern_product<rectangular, sparse::dense<3, 4>>.rows == 2);

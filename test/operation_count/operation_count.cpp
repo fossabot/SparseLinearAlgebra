@@ -187,13 +187,21 @@ static_assert(total::multiplications(storage<diagonal<32>>{} *
 static_assert(total::multiplications(storage<dense<8, 8>>{} *
                                      storage<dense<8, 8>>{}) == 512);
 
+//! @test Verifies a product adds each elementary product but the first of each
+//! result element, which starts it: no addition to a zero.
+static_assert(total::additions(storage<dense<3, 3>>{} *
+                               storage<dense<3, 3>>{}) == 18);
+static_assert(total::additions(storage<diagonal<3>>{} *
+                               storage<dense<3, 3>>{}) == 0);
+
 //! @test Verifies a product of more elementary products than a product expands
-//! computes exactly the same operations: a multiplication and an addition per
-//! elementary product.
+//! computes exactly the same operations: a multiplication per elementary
+//! product, and an addition per elementary product but the first of each
+//! result element.
 static_assert(total::multiplications(storage<dense<17, 17>>{} *
                                      storage<dense<17, 17>>{}) == 4913);
 static_assert(total::additions(storage<dense<17, 17>>{} *
-                               storage<dense<17, 17>>{}) == 4913);
+                               storage<dense<17, 17>>{}) == 4624);
 
 //! @test Verifies a sum only adds the elements stored by both terms: an element
 //! stored by one term is copied.
@@ -222,6 +230,9 @@ inline constexpr sparse::pattern sparse_row_pattern{sparse::shape<1, 4>,
 static_assert(dot(storage<sparse_column_pattern>{},
                   storage<sparse_row_pattern>{})
                   .multiplications == 2);
+static_assert(dot(storage<sparse_column_pattern>{},
+                  storage<sparse_row_pattern>{})
+                  .additions == 1);
 
 //! @test Verifies a division by a denominator of blocks of a single unknown, a
 //! diagonal or a permuted diagonal, only divides each stored element of the

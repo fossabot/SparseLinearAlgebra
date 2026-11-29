@@ -34,18 +34,18 @@ For more information, please refer to <https://unlicense.org> */
 namespace fcarouge::test {
 namespace {
 //! @test Verifies the counts of the named patterns.
-static_assert(sparse::dense<2, 3>.count == 6);
-static_assert(sparse::dense<1, 1>.count == 1);
-static_assert(sparse::zero<2, 3>.count == 0);
-static_assert(sparse::diagonal<4>.count == 4);
-static_assert(sparse::tridiagonal<4>.count == 10);
-static_assert(sparse::tridiagonal<1>.count == 1);
-static_assert(sparse::lower_triangular<4>.count == 10);
-static_assert(sparse::upper_triangular<4>.count == 10);
+static_assert(sparse::dense<2, 3>.stored == 6);
+static_assert(sparse::dense<1, 1>.stored == 1);
+static_assert(sparse::zero<2, 3>.stored == 0);
+static_assert(sparse::diagonal<4>.stored == 4);
+static_assert(sparse::tridiagonal<4>.stored == 10);
+static_assert(sparse::tridiagonal<1>.stored == 1);
+static_assert(sparse::lower_triangular<4>.stored == 10);
+static_assert(sparse::upper_triangular<4>.stored == 10);
 
 //! @test Verifies the shape of a rectangular band.
-static_assert(sparse::banded<2, 4, 0, 1>.count == 4);
-static_assert(sparse::banded<4, 2, 1, 0>.count == 4);
+static_assert(sparse::banded<2, 4, 0, 1>.stored == 4);
+static_assert(sparse::banded<4, 2, 1, 0>.stored == 4);
 
 //! @test Verifies the positions of the named patterns.
 static_assert(sparse::diagonal<3>.stores(1, 1));

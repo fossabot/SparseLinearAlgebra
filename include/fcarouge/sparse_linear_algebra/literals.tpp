@@ -44,6 +44,14 @@ template <char... Characters>
     -> sparse_linear_algebra::internal::structural_zero {
   return {};
 }
+
+template <char... Characters>
+  requires sparse_linear_algebra::internal::is_integer_literal<Characters...>
+[[nodiscard]] consteval auto operator""_c() noexcept
+    -> sparse::structural_constant<
+        sparse_linear_algebra::internal::integer_of<Characters...>> {
+  return {};
+}
 } // namespace fcarouge::literals
 
 #endif // FCAROUGE_SPARSE_LINEAR_ALGEBRA_LITERALS_TPP

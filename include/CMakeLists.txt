@@ -50,6 +50,7 @@ target_sources(
       "fcarouge/sparse_linear_algebra/algorithm/transposed.tpp"
       "fcarouge/sparse_linear_algebra/format.tpp"
       "fcarouge/sparse_linear_algebra/internal/combine.hpp"
+      "fcarouge/sparse_linear_algebra/internal/structure.hpp"
       "fcarouge/sparse_linear_algebra/internal/utility.hpp"
       "fcarouge/sparse_linear_algebra/literals.tpp"
       "fcarouge/sparse_linear_algebra/pattern.hpp"

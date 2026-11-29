@@ -461,13 +461,20 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
 [[nodiscard]] constexpr auto operator/(const sparse_matrix<Type, Lhs> &lhs,
                                        const sparse_matrix<Type, Rhs> &rhs)
     -> sparse_matrix<Type, sparse::pattern_quotient<Lhs, Rhs>> {
-  return sparse_linear_algebra::internal::divide(
-      lhs, rhs,
-      std::make_index_sequence<sparse_linear_algebra::internal::
-                                   division_constant_count<Lhs, Rhs>>{});
+  if constexpr (sparse_linear_algebra::internal::is_plain<Lhs> and
+                sparse_linear_algebra::internal::is_plain<Rhs>) {
+    return sparse_linear_algebra::internal::divide(
+        lhs, rhs,
+        std::make_index_sequence<sparse_linear_algebra::internal::
+                                     division_constant_count<Lhs, Rhs>>{});
+  } else {
+    return sparse_linear_algebra::internal::expand(lhs) /
+           sparse_linear_algebra::internal::expand(rhs);
+  }
 }
 
-//! @brief Scaling by the inverse of a scalar divisor, of the same pattern.
+//! @brief Scaling by the inverse of a scalar divisor, of the same pattern, or
+//! of the structure of `pattern_scaled`.
 //!
 //! @note A zero divisor leaves every structural zero an exact zero: see the
 //! note on non-finite values.
@@ -476,14 +483,20 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto operator/(const sparse_matrix<Type, Pattern> &lhs,
                                        const std::type_identity_t<Type> &rhs)
-    -> sparse_matrix<Type, Pattern> {
-  sparse_matrix<Type, Pattern> result{lhs};
+    -> sparse_matrix<Type, sparse::pattern_scaled<Pattern>> {
+  if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    sparse_matrix<Type, Pattern> result{lhs};
 
-  for (Type &element : result.values) {
-    element = element / rhs;
+    for (Type &element : result.values) {
+      element = element / rhs;
+    }
+
+    return result;
+  } else {
+    return sparse_linear_algebra::internal::compress<
+        sparse::pattern_scaled<Pattern>>(
+        sparse_linear_algebra::internal::expand(lhs) / rhs);
   }
-
-  return result;
 }
 } // namespace fcarouge
 

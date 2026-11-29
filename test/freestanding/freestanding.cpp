@@ -72,5 +72,22 @@ static_assert(dot(sparse_matrix<double, sparse::dense<2, 1>>{3., 4.},
 static_assert(band_matrix{{1., 2., 0_o},           //
                           {3., 4., 5.},            //
                           {0_o, 6., 7.}} == band); //
+
+//! @test Verifies the structured patterns and their operations, freestanding.
+using symmetric_matrix =
+    sparse_matrix<double, sparse::symmetric<sparse::dense<2, 2>>>;
+using skew_matrix =
+    sparse_matrix<double, sparse::skew_symmetric<sparse::dense<2, 2>>>;
+
+inline constexpr symmetric_matrix symmetric{1., 2., 3.};
+inline constexpr skew_matrix skew{4.};
+inline constexpr sparse_matrix<double, sparse::identity<2>> identity;
+
+static_assert((symmetric + symmetric).at<1, 0>() == 4.);
+static_assert(sizeof(decltype(symmetric + symmetric)) == 3 * sizeof(double));
+static_assert((identity * symmetric).at<1, 0>() == 2.);
+static_assert(transposed(skew).at<0, 1>() == -4.);
+static_assert((symmetric * skew).at<1, 0>() == -12.);
+static_assert((identity * 2.)[1, 1] == 2.);
 } // namespace
 } // namespace fcarouge::test

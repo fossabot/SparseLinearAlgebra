@@ -104,6 +104,20 @@ namespace {
 
   assert((large_product.at<16, 0>() == 17.));
 
+  using literals::_m;
+
+  const sparse_matrix<double, sparse::symmetric<sparse::dense<2, 2>>> symmetric{
+      {1., 2.}, //
+      {_m, 3.}};
+  const sparse_matrix<double, sparse::identity<2>> identity;
+  const auto structured_sum{symmetric + symmetric};
+  const auto structured_product{identity * symmetric};
+  const auto structured_scaled{identity * 2.};
+
+  assert((structured_sum[1, 0] == 4.));
+  assert((structured_product[1, 0] == 2.));
+  assert((structured_scaled[1, 1] == 2.));
+
   return 0;
 }()};
 } // namespace

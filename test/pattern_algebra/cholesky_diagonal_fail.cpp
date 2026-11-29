@@ -40,7 +40,7 @@ inline constexpr sparse::pattern off_diagonal{sparse::shape<2, 2>,
                                               {{0, 1}, {1, 0}}};
 
 // Intended:
-// static_assert(sparse::pattern_cholesky<sparse::dense<2, 2>>.count == 3);
-static_assert(sparse::pattern_cholesky<off_diagonal>.count == 2);
+// static_assert(sparse::pattern_cholesky<sparse::dense<2, 2>>.stored == 3);
+static_assert(sparse::pattern_cholesky<off_diagonal>.stored == 2);
 } // namespace
 } // namespace fcarouge::test

@@ -135,5 +135,23 @@ inline constexpr auto written{[] -> diagonal_matrix {
 
 static_assert(written.at<1, 1>() == 7.);
 static_assert(written.at<0, 0>() == 0.);
+
+//! @test Verifies a write through a mirror in a constant expression writes the
+//! shared element.
+using symmetric_matrix =
+    sparse_matrix<double, sparse::symmetric<sparse::dense<2, 2>>>;
+
+inline constexpr auto mirrored{[] -> symmetric_matrix {
+  symmetric_matrix value;
+
+  value.at<1, 0>() = 5.;
+  value[1, 1] = 6.;
+
+  return value;
+}()};
+
+static_assert(mirrored.at<0, 1>() == 5.);
+static_assert(mirrored[1, 1] == 6.);
+static_assert((mirrored - symmetric_matrix{})[1, 0] == 5.);
 } // namespace
 } // namespace fcarouge::test

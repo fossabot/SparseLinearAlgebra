@@ -51,31 +51,36 @@ namespace fcarouge {
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto
 matrix_one_norm(const sparse_matrix<Type, Pattern> &value) -> Type {
-  std::array<Type, Pattern.columns> sums{};
-  Type result{};
+  if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    std::array<Type, Pattern.columns> sums{};
+    Type result{};
 
-  // Without a structural zero, the storage is row-major: the column of each
-  // stored element is the arithmetic of its index, which the compilers
-  // vectorize, rather than a read of its position.
-  if constexpr (Pattern.count == Pattern.rows * Pattern.columns) {
-    for (std::size_t row{0}; row < Pattern.rows; ++row) {
-      for (std::size_t column{0}; column < Pattern.columns; ++column) {
-        sums[column] += sparse_linear_algebra::internal::absolute(
-            value.values[(row * Pattern.columns) + column]);
+    // Without a structural zero, the storage is row-major: the column of each
+    // stored element is the arithmetic of its index, which the compilers
+    // vectorize, rather than a read of its position.
+    if constexpr (sparse_linear_algebra::internal::is_dense<Pattern>) {
+      for (std::size_t row{0}; row < Pattern.rows; ++row) {
+        for (std::size_t column{0}; column < Pattern.columns; ++column) {
+          sums[column] += sparse_linear_algebra::internal::absolute(
+              value.values[(row * Pattern.columns) + column]);
+        }
+      }
+    } else {
+      for (std::size_t i{0};
+           i < sparse_linear_algebra::internal::position_count<Pattern>; ++i) {
+        sums[sparse_linear_algebra::internal::columns_table<Pattern>[i]] +=
+            sparse_linear_algebra::internal::absolute(value.values[i]);
       }
     }
-  } else {
-    for (std::size_t i{0}; i < Pattern.count; ++i) {
-      sums[Pattern.positions[i].column] +=
-          sparse_linear_algebra::internal::absolute(value.values[i]);
+
+    for (const Type &sum : sums) {
+      result = result < sum ? sum : result;
     }
-  }
 
-  for (const Type &sum : sums) {
-    result = result < sum ? sum : result;
+    return result;
+  } else {
+    return matrix_one_norm(sparse_linear_algebra::internal::expand(value));
   }
-
-  return result;
 }
 } // namespace fcarouge
 

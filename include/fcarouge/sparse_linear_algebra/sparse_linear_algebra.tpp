@@ -44,28 +44,39 @@ For more information, please refer to <https://unlicense.org> */
 #include <concepts>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 
 namespace fcarouge {
 template <typename Type, auto Pattern>
   requires sparsity_pattern<decltype(Pattern)>
 template <std::same_as<Type>... Values>
-  requires(sizeof...(Values) == Pattern.count and Pattern.count > 0)
+  requires(sizeof...(Values) == Pattern.stored and Pattern.stored > 0)
 constexpr sparse_matrix<Type, Pattern>::sparse_matrix(const Values &...stored) {
-  values = std::array<Type, Pattern.count>{stored...};
+  values = std::array<Type, Pattern.stored>{stored...};
 }
 
 template <typename Type, auto Pattern>
   requires sparsity_pattern<decltype(Pattern)>
 template <auto Other>
   requires(sparsity_pattern<decltype(Other)> and
-           sparse::is_subset_of<Other, Pattern>)
+           sparse_linear_algebra::internal::is_representable<Other, Pattern>)
 constexpr sparse_matrix<Type, Pattern>::sparse_matrix(
     const sparse_matrix<Type, Other> &other) {
-  constexpr const auto &table{
-      sparse_linear_algebra::internal::stored_terms<Other, Pattern, Pattern>};
+  if constexpr (sparse_linear_algebra::internal::is_plain<Other> and
+                sparse_linear_algebra::internal::is_plain<Pattern>) {
+    constexpr const auto &table{
+        sparse_linear_algebra::internal::stored_terms<Other, Pattern, Pattern>};
 
-  for (const sparse_linear_algebra::internal::term &element : table.both) {
-    values[element.result] = other.values[element.lhs];
+    for (const sparse_linear_algebra::internal::term &element : table.both) {
+      values[element.result] = other.values[element.lhs];
+    }
+  } else {
+    // Each stored element of this pattern is the value of its first position
+    // in the other.
+    values = sparse_linear_algebra::internal::gather<Pattern, Other>(
+        other.values,
+        std::make_index_sequence<
+            sparse_linear_algebra::internal::stored_count_of<Pattern>>{});
   }
 }
 
@@ -76,10 +87,14 @@ sparse_matrix<Type, Pattern>::operator[](std::size_t row,
                                          std::size_t column) const -> Type {
   if constexpr (sparse_linear_algebra::internal::is_dense<Pattern>) {
     return values[(row * Pattern.columns) + column];
-  } else {
-    const std::size_t index{Pattern.index_of(row, column)};
+  } else if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    const std::size_t index{
+        sparse_linear_algebra::internal::listed_index<Pattern>(row, column)};
 
     return index == sparse::absent ? Type{} : values[index];
+  } else {
+    return sparse_linear_algebra::internal::read_at<Pattern>(values, row,
+                                                             column);
   }
 }
 
@@ -88,15 +103,21 @@ template <typename Type, auto Pattern>
 constexpr auto sparse_matrix<Type, Pattern>::operator[](std::size_t row,
                                                         std::size_t column)
     -> Type &
-  requires sparse_linear_algebra::internal::is_dense<Pattern>
+  requires sparse_linear_algebra::internal::is_referenceable<Pattern>
 {
-  return values[(row * Pattern.columns) + column];
+  if constexpr (sparse_linear_algebra::internal::is_dense<Pattern>) {
+    return values[(row * Pattern.columns) + column];
+  } else {
+    return values[sparse_linear_algebra::internal::slots_table<
+        Pattern>[sparse_linear_algebra::internal::listed_index<Pattern>(
+        row, column)]];
+  }
 }
 
 template <typename Type, auto Pattern>
   requires sparsity_pattern<decltype(Pattern)>
 template <std::size_t Row, std::size_t Column>
-  requires(Pattern.stores(Row, Column))
+  requires(sparse_linear_algebra::internal::reads_as_is<Pattern, Row, Column>)
 constexpr auto sparse_matrix<Type, Pattern>::operator[](
     std::integral_constant<std::size_t, Row> row,
     std::integral_constant<std::size_t, Column> column) -> Type & {
@@ -122,7 +143,7 @@ constexpr auto sparse_matrix<Type, Pattern>::operator[](
 template <typename Type, auto Pattern>
   requires sparsity_pattern<decltype(Pattern)>
 template <std::size_t Row, std::size_t Column>
-  requires(Pattern.stores(Row, Column))
+  requires(sparse_linear_algebra::internal::reads_as_is<Pattern, Row, Column>)
 constexpr auto sparse_matrix<Type, Pattern>::at() -> Type & {
   static constexpr std::size_t index{Pattern.index_of(Row, Column)};
 
@@ -134,13 +155,7 @@ template <typename Type, auto Pattern>
 template <std::size_t Row, std::size_t Column>
   requires(Row < Pattern.rows and Column < Pattern.columns)
 constexpr auto sparse_matrix<Type, Pattern>::at() const -> Type {
-  static constexpr std::size_t index{Pattern.index_of(Row, Column)};
-
-  if constexpr (index == sparse::absent) {
-    return Type{};
-  } else {
-    return values[index];
-  }
+  return sparse_linear_algebra::internal::read<Pattern, Row, Column>(values);
 }
 } // namespace fcarouge
 

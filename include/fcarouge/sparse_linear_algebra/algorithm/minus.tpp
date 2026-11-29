@@ -35,20 +35,26 @@ For more information, please refer to <https://unlicense.org> */
 #include "fcarouge/sparse_linear_algebra_forward.hpp"
 
 namespace fcarouge {
-//! @brief Negation, of the same pattern.
+//! @brief Negation, of the same pattern, its structural constants negated.
 //!
 //! @complexity Linear in the count of stored elements.
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto
 operator-(const sparse_matrix<Type, Pattern> &value)
-    -> sparse_matrix<Type, Pattern> {
-  sparse_matrix<Type, Pattern> result{value};
+    -> sparse_matrix<Type, sparse::pattern_negation<Pattern>> {
+  if constexpr (sparse_linear_algebra::internal::is_plain<Pattern>) {
+    sparse_matrix<Type, Pattern> result{value};
 
-  for (Type &element : result.values) {
-    element = -element;
+    for (Type &element : result.values) {
+      element = -element;
+    }
+
+    return result;
+  } else {
+    return sparse_linear_algebra::internal::compress<
+        sparse::pattern_negation<Pattern>>(
+        -sparse_linear_algebra::internal::expand(value));
   }
-
-  return result;
 }
 } // namespace fcarouge
 

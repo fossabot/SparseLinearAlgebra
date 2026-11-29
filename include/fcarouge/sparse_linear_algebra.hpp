@@ -65,12 +65,18 @@ namespace fcarouge {
 
 //! @brief Compile-time sparsity pattern matrix.
 //!
-//! @details Stores only the elements of the pattern, in row-major order, in
-//! place. Every other element is a structural zero: it occupies no memory and
-//! costs no operation. A read of a structural zero yields a zero value. A
-//! structural zero has no element to refer to, so no write can reach it and no
-//! value can be lost: a write to a structural zero does not compile. A pattern
-//! without a structural zero behaves as any dense storage.
+//! @details Stores only the stored elements of the pattern, in the row-major
+//! order of their first positions, in place. Every other position is a
+//! structural constant, a structural zero when not listed: it occupies no
+//! memory and costs no operation. Several positions may read the same stored
+//! element, as is, negated, or conjugated: a symmetric matrix stores its upper
+//! triangle only. A read of a structural constant yields its value. A
+//! structural constant has no element to refer to, nor a position reading its
+//! stored element negated or conjugated, so no write can reach it and no value
+//! can be lost: a write to it does not compile. A write to a position reading
+//! its stored element as is writes the element every position reading it
+//! shares: the last write wins. A pattern without a structural constant or a
+//! shared element behaves as any dense storage.
 //!
 //! @tparam Type The matrix element type.
 //! @tparam Pattern The sparsity pattern of the matrix.
@@ -85,7 +91,8 @@ public:
   //! @brief The sparsity pattern of the matrix.
   static constexpr auto structure{Pattern};
 
-  //! @brief The stored elements, zero-initialized, in row-major order.
+  //! @brief The stored elements, zero-initialized, in the row-major order of
+  //! their first positions.
   using sparse_linear_algebra::internal::storage<Type, Pattern>::values;
 
   //! @}
@@ -99,63 +106,78 @@ public:
   //! @brief Construct from every row, in order, each a braced list of the value
   //! of every column: the matrix as it reads.
   //!
-  //! @details Each stored element is exactly of the element type, and each
-  //! structural zero is the `0_o` literal: a value at a structural zero, even
-  //! a zero, does not compile, nor does `0_o` at a stored element.
+  //! @details The first position of each stored element is exactly of the
+  //! element type, another position reading it is the `_m` placeholder, each
+  //! structural constant is its `_c` literal, `1_c`, and a structural zero is
+  //! `0_c` or `0_o`: a value at a structural constant or a mirrored position,
+  //! even a zero, does not compile, nor does a placeholder at the first
+  //! position of a stored element.
   //!
   //! @complexity Linear in the count of positions.
   using sparse_linear_algebra::internal::storage<Type, Pattern>::storage;
 
-  //! @brief Construct from every stored element, in row-major order.
+  //! @brief Construct from every stored element, in the row-major order of
+  //! their first positions.
   //!
   //! @details Each element is exactly of the element type, and there is at
-  //! least one: a structural zero takes no value.
+  //! least one: a structural constant takes no value, nor a mirrored position.
   //!
-  //! @param stored The stored elements, in row-major order.
+  //! @param stored The stored elements, in the row-major order of their first
+  //! positions.
   template <std::same_as<Type>... Values>
-    requires(sizeof...(Values) == Pattern.count and Pattern.count > 0)
+    requires(sizeof...(Values) == Pattern.stored and Pattern.stored > 0)
   constexpr explicit sparse_matrix(const Values &...stored);
 
-  //! @brief Convert from a matrix whose stored positions are all stored by
-  //! this pattern, which cannot lose an element.
+  //! @brief Convert from a matrix whose every value this pattern represents,
+  //! which cannot lose an element.
   //!
-  //! @details The positions this pattern stores and the other does not are
+  //! @details This pattern's structural constants are the other's, and the
+  //! positions sharing a stored element of this pattern read the same stored
+  //! element of the other the same way, or the same structural constants: a
+  //! symmetric matrix converts to a dense one, and not the other way around.
+  //! Between patterns of stored elements of their own only, the other
+  //! pattern's positions are all stored by this one, whose other positions are
   //! zero.
   //!
-  //! @param other The matrix of a narrower, or the same, pattern.
+  //! @param other The matrix of a pattern this pattern represents.
   template <auto Other>
     requires(sparsity_pattern<decltype(Other)> and
-             sparse::is_subset_of<Other, Pattern>)
+             sparse_linear_algebra::internal::is_representable<Other, Pattern>)
   constexpr explicit(false)
       sparse_matrix(const sparse_matrix<Type, Other> &other);
 
   //! @brief Read the element at the given position, by value.
   //!
-  //! @details A structural zero reads as a zero of the element type.
+  //! @details A structural constant reads as its value, a structural zero as
+  //! a zero of the element type, a mirrored position as its stored element,
+  //! negated or conjugated as it reads it.
   //!
   //! @param row The row of the element.
   //! @param column The column of the element.
   //!
-  //! @complexity Logarithmic in the count of stored elements. Constant
-  //! without a structural zero.
+  //! @complexity Logarithmic in the count of listed positions. Constant for a
+  //! dense storage.
   [[nodiscard]] constexpr auto operator[](std::size_t row,
                                           std::size_t column) const -> Type;
 
-  //! @brief The element at the given position, of a pattern without a
-  //! structural zero: every position is addressable, as in any dense storage.
+  //! @brief The element at the given position, of a pattern whose every
+  //! position reads a stored element as is: every position is addressable, as
+  //! in any dense storage, and the positions sharing an element refer to it.
   //!
   //! @param row The row of the element.
   //! @param column The column of the element.
   //!
-  //! @complexity Constant.
+  //! @complexity Constant for a dense storage, logarithmic in the count of
+  //! listed positions otherwise.
   [[nodiscard]] constexpr auto operator[](std::size_t row, std::size_t column)
       -> Type &
-    requires sparse_linear_algebra::internal::is_dense<Pattern>;
+    requires sparse_linear_algebra::internal::is_referenceable<Pattern>;
 
   //! @brief The stored element at the given compile-time position.
   //!
-  //! @details A structural zero has nothing to refer to, and no such access.
-  //! The position's type is the standard type of the compile-time index of a
+  //! @details A structural constant has nothing to refer to, nor a position
+  //! reading its stored element negated or conjugated, and no such access. The
+  //! position's type is the standard type of the compile-time index of a
   //! linear algebra library, for a generic access by position.
   //!
   //! @tparam Row The row of the element.
@@ -166,19 +188,21 @@ public:
   //!
   //! @complexity Constant.
   template <std::size_t Row, std::size_t Column>
-    requires(Pattern.stores(Row, Column))
+    requires(sparse_linear_algebra::internal::reads_as_is<Pattern, Row, Column>)
   [[nodiscard]] constexpr auto
   operator[](std::integral_constant<std::size_t, Row> row,
              std::integral_constant<std::size_t, Column> column) -> Type &;
 
   //! @brief Read the element at the given compile-time position, by value.
   //!
-  //! @details A structural zero reads as a zero of the element type. The
-  //! position's type is the standard type of the compile-time index of a
-  //! linear algebra library, for a generic read by position. Selected for a
-  //! structural zero of a modifiable matrix too: the read is a value, not a
-  //! reference, so that an assignment to the element of an arithmetic type, a
-  //! write that would be lost, does not compile.
+  //! @details A structural constant reads as its value, a mirrored position as
+  //! its stored element, negated or conjugated as it reads it. The position's
+  //! type is the standard type of the compile-time index of a linear algebra
+  //! library, for a generic read by position. Selected for a structural
+  //! constant, or a negated or conjugated position, of a modifiable matrix
+  //! too: the read is a value, not a reference, so that an assignment to the
+  //! element of an arithmetic type, a write that would be lost, does not
+  //! compile.
   //!
   //! @tparam Row The row of the element.
   //! @tparam Column The column of the element.
@@ -195,23 +219,27 @@ public:
 
   //! @brief The stored element at the given compile-time position.
   //!
-  //! @details A structural zero has nothing to refer to, and no such access:
-  //! the read-only overload reads it, by value.
+  //! @details A structural constant has nothing to refer to, nor a position
+  //! reading its stored element negated or conjugated, and no such access: the
+  //! read-only overload reads it, by value. A position sharing its stored
+  //! element refers to it: the last write wins.
   //!
   //! @tparam Row The row of the element.
   //! @tparam Column The column of the element.
   //!
   //! @complexity Constant.
   template <std::size_t Row, std::size_t Column>
-    requires(Pattern.stores(Row, Column))
+    requires(sparse_linear_algebra::internal::reads_as_is<Pattern, Row, Column>)
   [[nodiscard]] constexpr auto at() -> Type &;
 
   //! @brief Read the element at the given compile-time position, by value.
   //!
-  //! @details A structural zero reads as a zero of the element type. Selected
-  //! for a structural zero of a modifiable matrix too: the read is a value, not
-  //! a reference, so that an assignment to the element of an arithmetic type, a
-  //! write that would be lost, does not compile.
+  //! @details A structural constant reads as its value, a mirrored position as
+  //! its stored element, negated or conjugated as it reads it. Selected for a
+  //! structural constant, or a negated or conjugated position, of a modifiable
+  //! matrix too: the read is a value, not a reference, so that an assignment to
+  //! the element of an arithmetic type, a write that would be lost, does not
+  //! compile.
   //!
   //! @tparam Row The row of the element.
   //! @tparam Column The column of the element.
@@ -239,6 +267,22 @@ template <char... Characters>
   requires sparse_linear_algebra::internal::is_zero_literal<Characters...>
 [[nodiscard]] consteval auto operator""_o() noexcept
     -> sparse_linear_algebra::internal::structural_zero;
+
+//! @brief The structural constant literal, the value of a structural constant
+//! in a construction from every row, and of a listed position of a pattern:
+//! `1_c`, `0_c`, or negated, `-1_c`.
+//!
+//! @details Does not participate in overload resolution unless the literal is
+//! a decimal integer: `1.5_c` does not compile.
+template <char... Characters>
+  requires sparse_linear_algebra::internal::is_integer_literal<Characters...>
+[[nodiscard]] consteval auto operator""_c() noexcept
+    -> sparse::structural_constant<
+        sparse_linear_algebra::internal::integer_of<Characters...>>;
+
+//! @brief The mirror placeholder, the value of a position reading the stored
+//! element of an earlier position, in a construction from every row.
+inline constexpr sparse_linear_algebra::internal::mirrored_element _m{};
 } // namespace literals
 
 //! @}
@@ -292,18 +336,18 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
   requires(Lhs.rows == Rhs.rows and Lhs.columns == Rhs.columns)
 [[nodiscard]] constexpr auto operator+(const sparse_matrix<Type, Lhs> &lhs,
                                        const sparse_matrix<Type, Rhs> &rhs)
-    -> sparse_matrix<Type, sparse::pattern_union<Lhs, Rhs>>;
+    -> sparse_matrix<Type, sparse::pattern_sum<Lhs, Rhs>>;
 
 template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
   requires(Lhs.rows == Rhs.rows and Lhs.columns == Rhs.columns)
 [[nodiscard]] constexpr auto operator-(const sparse_matrix<Type, Lhs> &lhs,
                                        const sparse_matrix<Type, Rhs> &rhs)
-    -> sparse_matrix<Type, sparse::pattern_union<Lhs, Rhs>>;
+    -> sparse_matrix<Type, sparse::pattern_difference<Lhs, Rhs>>;
 
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto
 operator-(const sparse_matrix<Type, Pattern> &value)
-    -> sparse_matrix<Type, Pattern>;
+    -> sparse_matrix<Type, sparse::pattern_negation<Pattern>>;
 
 template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
   requires(Lhs.columns == Rhs.rows)
@@ -314,12 +358,12 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto operator*(const sparse_matrix<Type, Pattern> &lhs,
                                        const std::type_identity_t<Type> &rhs)
-    -> sparse_matrix<Type, Pattern>;
+    -> sparse_matrix<Type, sparse::pattern_scaled<Pattern>>;
 
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto operator*(const std::type_identity_t<Type> &lhs,
                                        const sparse_matrix<Type, Pattern> &rhs)
-    -> sparse_matrix<Type, Pattern>;
+    -> sparse_matrix<Type, sparse::pattern_scaled<Pattern>>;
 
 template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
   requires(Rhs.rows == Rhs.columns and Lhs.columns == Rhs.rows and
@@ -331,7 +375,7 @@ template <typename Type, sparsity_pattern auto Lhs, sparsity_pattern auto Rhs>
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto operator/(const sparse_matrix<Type, Pattern> &lhs,
                                        const std::type_identity_t<Type> &rhs)
-    -> sparse_matrix<Type, Pattern>;
+    -> sparse_matrix<Type, sparse::pattern_scaled<Pattern>>;
 
 template <typename Type, sparsity_pattern auto Pattern>
 [[nodiscard]] constexpr auto

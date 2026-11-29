@@ -59,7 +59,7 @@ namespace {
   using stencil = sparse_matrix<double, tridiagonal<cells>>;
   using temperatures = sparse_matrix<double, dense<cells, 1>>;
 
-  constexpr std::size_t stored{stencil::structure.count};
+  constexpr std::size_t stored{stencil::structure.stored};
 
   static_assert(stored == 22);
   static_assert(

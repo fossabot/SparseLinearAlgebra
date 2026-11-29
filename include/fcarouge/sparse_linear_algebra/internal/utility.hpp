@@ -72,14 +72,25 @@ struct element<sparse_matrix<Type, Pattern>> {
 //! @brief The element type of a sparse matrix.
 template <typename Matrix> using element_t = element<Matrix>::type;
 
-//! @brief Whether a pattern stores every position: a pattern without a
-//! structural zero.
+//! @brief Whether a pattern stores every position, each a stored element of its
+//! own: a dense row-major storage, without a structural constant.
 template <auto Pattern>
-inline constexpr bool is_dense{Pattern.count == Pattern.rows * Pattern.columns};
+inline constexpr bool is_dense{
+    is_plain<Pattern> and
+    sparse_linear_algebra::internal::position_count<Pattern> ==
+        Pattern.rows * Pattern.columns};
 
 //! @brief The type of the value of a structural zero in a construction from
 //! every row, the result of the `_o` literal.
 struct structural_zero {};
+
+//! @brief The type of the value of a mirrored position in a construction from
+//! every row, the `_m` placeholder: a position reading the stored element of
+//! an earlier position.
+struct mirrored_element {
+  //! @brief Construct the placeholder.
+  explicit mirrored_element() = default;
+};
 
 //! @brief Whether the characters of a literal spell a zero: zero digits, at
 //! least one, and at most one decimal point.
@@ -89,20 +100,94 @@ inline constexpr bool is_zero_literal{
     ((Characters == '0' ? 1 : 0) + ... + 0) >= 1 and
     ((Characters == '.' ? 1 : 0) + ... + 0) <= 1};
 
-//! @brief Whether a value may be given at a linear position of a pattern: a
-//! structural zero only takes the `_o` literal, a stored element only takes a
-//! value of exactly the element type.
+//! @brief Whether the characters of a literal spell a decimal integer of at
+//! most 18 digits, which a `std::int64_t` holds.
+template <char... Characters>
+inline constexpr bool is_integer_literal{
+    sizeof...(Characters) >= 1 and sizeof...(Characters) <= 18 and
+    ((Characters >= '0' and Characters <= '9') and ...)};
+
+//! @brief The value of the decimal integer the characters of a literal spell.
+template <char... Characters>
+inline constexpr std::int64_t integer_of{[] -> std::int64_t {
+  std::int64_t result{0};
+
+  ((result = (result * 10) + (Characters - '0')), ...);
+
+  return result;
+}()};
+
+//! @brief For each stored element of a pattern, its first position, in
+//! row-major order, which reads it as is.
+template <auto Pattern>
+inline constexpr auto first_positions{[] {
+  std::array<sparse::position, Pattern.stored> result{};
+  std::array<bool, Pattern.stored> seen{};
+
+  for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+    const sparse::element &value{Pattern.elements[i]};
+
+    if (not value.constant and not seen[value.slot]) {
+      seen[value.slot] = true;
+      result[value.slot] = Pattern.positions[i];
+    }
+  }
+
+  return result;
+}()};
+
+//! @brief What a linear position of a pattern takes in a construction from
+//! every row: the first position of a stored element a value, another position
+//! of a stored element the `_m` placeholder, a structural constant its `_c`
+//! literal.
+//!
+//! @details An integer rather than an enumeration, for clang-tidy, which takes
+//! an enumeration template argument of a variable template's initializer for a
+//! C-style cast.
+template <auto Pattern, std::size_t Position>
+inline constexpr int given_kind{[] -> int {
+  constexpr std::size_t row{Position / Pattern.columns};
+  constexpr std::size_t column{Position % Pattern.columns};
+  constexpr sparse::element value{Pattern.element_at(row, column)};
+
+  if constexpr (value.constant) {
+    return 2;
+  } else {
+    return first_positions<Pattern>[value.slot] == sparse::position{row, column}
+               ? 0
+               : 1;
+  }
+}()};
+
+//! @brief The value of the structural constant of a linear position of a
+//! pattern, zero for a stored element.
+template <auto Pattern, std::size_t Position>
+inline constexpr std::int64_t constant_at{
+    Pattern.element_at(Position / Pattern.columns, Position % Pattern.columns)
+        .value};
+
+//! @brief Whether a value may be given at a linear position of a pattern: the
+//! first position of a stored element only takes a value of exactly the
+//! element type, another position of a stored element the `_m` placeholder,
+//! a structural constant its `_c` literal, or a structural zero the `_o`
+//! literal.
 //!
 //! @details Partially specialized variable templates rather than immediately
 //! invoked templated lambdas, for the constraints' evaluation by MSVC.
 template <typename Value, typename Type, auto Pattern, std::size_t Position,
-          bool Stored = Pattern.stores(Position / Pattern.columns,
-                                       Position % Pattern.columns)>
+          int Kind = given_kind<Pattern, Position>>
 inline constexpr bool is_given_at{std::same_as<Value, Type>};
 
 template <typename Value, typename Type, auto Pattern, std::size_t Position>
-inline constexpr bool is_given_at<Value, Type, Pattern, Position, false>{
-    std::same_as<Value, structural_zero>};
+inline constexpr bool is_given_at<Value, Type, Pattern, Position, 1>{
+    std::same_as<Value, mirrored_element>};
+
+template <typename Value, typename Type, auto Pattern, std::size_t Position>
+inline constexpr bool is_given_at<Value, Type, Pattern, Position, 2>{
+    std::same_as<Value,
+                 sparse::structural_constant<constant_at<Pattern, Position>>> or
+    (constant_at<Pattern, Position> == 0 and
+     std::same_as<Value, structural_zero>)};
 
 template <typename Type, auto Pattern, std::size_t Row, typename Columns,
           typename... Values>
@@ -122,14 +207,14 @@ inline constexpr bool are_given_in_row{
     are_given_in_row_at<Type, Pattern, Row, std::index_sequence_for<Values...>,
                         Values...>};
 
-//! @brief The count of stored elements of a row of a pattern.
+//! @brief The count of stored elements whose first position is in a row of a
+//! pattern: the values the row gives.
 template <auto Pattern, std::size_t Row>
 inline constexpr std::size_t stored_in_row{[] consteval -> std::size_t {
-  constexpr std::size_t stored{Pattern.count};
   std::size_t count{0};
 
-  for (std::size_t i{0}; i < stored; ++i) {
-    if (Pattern.positions[i].row == Row) {
+  for (const sparse::position &first : first_positions<Pattern>) {
+    if (first.row == Row) {
       ++count;
     }
   }
@@ -138,12 +223,12 @@ inline constexpr std::size_t stored_in_row{[] consteval -> std::size_t {
 }()};
 
 //! @brief Write a given value into the next stored element, unless it is a
-//! structural zero: the stored elements are the given values in row-major
-//! order.
+//! placeholder: the stored elements are the values given at their first
+//! positions, in row-major order.
 template <typename Type, std::size_t Count, typename Value>
 constexpr void store_given(std::array<Type, Count> &stored, std::size_t &index,
                            const Value &value) {
-  if constexpr (not std::same_as<Value, structural_zero>) {
+  if constexpr (std::same_as<Value, Type>) {
     stored[index] = value;
     ++index;
   }
@@ -160,9 +245,11 @@ constexpr void append_row(std::array<Type, Count> &stored, std::size_t &index,
   }
 }
 
-//! @brief The stored elements of a row of a matrix, given at every column: a
-//! value of exactly the element type at a stored element, the `0_o` literal at
-//! a structural zero.
+//! @brief The stored elements whose first position is in a row of a matrix,
+//! given at every column: a value of exactly the element type at the first
+//! position of a stored element, the `_m` placeholder at another of its
+//! positions, the `_c` literal of a structural constant, or the `0_o` literal
+//! at a structural zero.
 //!
 //! @details Implicitly constructed from a braced row of a matrix declaration.
 template <typename Type, auto Pattern, std::size_t Row> struct row {
@@ -179,6 +266,77 @@ template <typename Type, auto Pattern, std::size_t Row> struct row {
     (store_given(elements, index, values), ...);
   }
 };
+
+//! @brief The conjugate of an element: by a `conj` function found by
+//! argument-dependent lookup, the element itself without one, a real element.
+template <typename Type>
+[[nodiscard]] constexpr auto conjugate(const Type &value) -> Type {
+  if constexpr (requires { conj(value); }) {
+    return static_cast<Type>(conj(value));
+  } else {
+    return value;
+  }
+}
+
+//! @brief The value of a position of a stored element, read as its element
+//! says: negated, conjugated, or both.
+template <sparse::element Element, typename Type>
+[[nodiscard]] constexpr auto transform(const Type &value) -> Type {
+  if constexpr (Element.negated and Element.conjugated) {
+    return -conjugate(value);
+  } else if constexpr (Element.negated) {
+    return -value;
+  } else if constexpr (Element.conjugated) {
+    return conjugate(value);
+  } else {
+    return value;
+  }
+}
+
+//! @brief The element of the value of an integer: its binary expansion, of
+//! additions of the element one, rather than a conversion from the integer,
+//! which an element type need not offer, and which may lose precision.
+template <typename Type>
+[[nodiscard]] consteval auto from_integer(std::int64_t value) -> Type {
+  const Type one(1);
+  Type result{};
+  Type power{one};
+  std::uint64_t magnitude{value < 0
+                              ? static_cast<std::uint64_t>(-(value + 1)) + 1
+                              : static_cast<std::uint64_t>(value)};
+
+  while (magnitude > 0) {
+    if ((magnitude & 1U) != 0) {
+      result = result + power;
+    }
+
+    power = power + power;
+    magnitude >>= 1U;
+  }
+
+  return value < 0 ? -result : result;
+}
+
+//! @brief The value of a structural constant, of the element type.
+template <typename Type, std::int64_t Value>
+inline constexpr Type constant_value{from_integer<Type>(Value)};
+
+//! @brief The value of a position of a matrix, of its stored elements: a
+//! structural constant, or a stored element read as its element says.
+template <auto Pattern, std::size_t Row, std::size_t Column, typename Type,
+          std::size_t Count>
+[[nodiscard]] constexpr auto read(const std::array<Type, Count> &values)
+    -> Type {
+  static constexpr sparse::element value{Pattern.element_at(Row, Column)};
+
+  if constexpr (value.constant and value.value == 0) {
+    return Type{};
+  } else if constexpr (value.constant) {
+    return constant_value<Type, value.value>;
+  } else {
+    return transform<value>(values[value.slot]);
+  }
+}
 
 //! @brief The count of rows of a pattern.
 //!
@@ -219,7 +377,7 @@ struct storage;
 template <typename Type, auto Pattern, std::size_t... Rows>
 struct storage<Type, Pattern, std::index_sequence<Rows...>> {
   //! @brief The stored elements, zero-initialized, in row-major order.
-  std::array<Type, Pattern.count> values{};
+  std::array<Type, Pattern.stored> values{};
 
   //! @brief Construct a zero matrix.
   constexpr storage() = default;
@@ -256,13 +414,14 @@ template <std::size_t Rows, std::size_t Columns, auto List>
   if constexpr (List.size == 0) {
     return sparse::pattern{sparse::shape<Rows, Columns>};
   } else {
-    sparse::position items[List.size]{};
+    std::array<sparse::position, List.size> items{};
 
     for (std::size_t i{0}; i < List.size; ++i) {
       items[i] = List.items[i];
     }
 
-    return sparse::pattern{sparse::shape<Rows, Columns>, items};
+    return sparse::pattern<Rows, Columns, List.size>{
+        sparse::shape<Rows, Columns>, sorted_positions, items};
   }
 }
 
@@ -270,18 +429,23 @@ template <std::size_t Rows, std::size_t Columns, auto List>
 //! common, in ascending order.
 template <auto Lhs, auto Rhs, bool KeepAll>
 [[nodiscard]] consteval auto merge_positions() {
-  position_list<Lhs.count + Rhs.count> list;
+  position_list<sparse_linear_algebra::internal::position_count<Lhs> +
+                sparse_linear_algebra::internal::position_count<Rhs>>
+      list;
   std::size_t i{0};
   std::size_t j{0};
 
-  while (i < Lhs.count || j < Rhs.count) {
-    if (j == Rhs.count ||
-        (i < Lhs.count && Lhs.positions[i] < Rhs.positions[j])) {
+  while (i < sparse_linear_algebra::internal::position_count<Lhs> ||
+         j < sparse_linear_algebra::internal::position_count<Rhs>) {
+    if (j == sparse_linear_algebra::internal::position_count<Rhs> ||
+        (i < sparse_linear_algebra::internal::position_count<Lhs> &&
+         Lhs.positions[i] < Rhs.positions[j])) {
       if constexpr (KeepAll) {
         list.push(Lhs.positions[i]);
       }
       ++i;
-    } else if (i == Lhs.count || Rhs.positions[j] < Lhs.positions[i]) {
+    } else if (i == sparse_linear_algebra::internal::position_count<Lhs> ||
+               Rhs.positions[j] < Lhs.positions[i]) {
       if constexpr (KeepAll) {
         list.push(Rhs.positions[j]);
       }
@@ -308,7 +472,8 @@ template <auto Pattern>
 inline constexpr auto transpose_places{[] {
   std::array<std::size_t, column_count<Pattern> + 1> next{};
 
-  for (std::size_t i{0}; i < Pattern.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Pattern>; ++i) {
     ++next[Pattern.positions[i].column + 1];
   }
 
@@ -316,9 +481,12 @@ inline constexpr auto transpose_places{[] {
     next[column + 1] += next[column];
   }
 
-  std::array<std::size_t, Pattern.count> result{};
+  std::array<std::size_t,
+             sparse_linear_algebra::internal::position_count<Pattern>>
+      result{};
 
-  for (std::size_t i{0}; i < Pattern.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Pattern>; ++i) {
     result[i] = next[Pattern.positions[i].column];
     ++next[Pattern.positions[i].column];
   }
@@ -328,14 +496,15 @@ inline constexpr auto transpose_places{[] {
 
 //! @brief The positions of a transposed pattern, in ascending order.
 template <auto Pattern> [[nodiscard]] consteval auto transpose_positions() {
-  position_list<Pattern.count> list;
+  position_list<sparse_linear_algebra::internal::position_count<Pattern>> list;
 
-  for (std::size_t i{0}; i < Pattern.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Pattern>; ++i) {
     list.items[transpose_places<Pattern>[i]] = {Pattern.positions[i].column,
                                                 Pattern.positions[i].row};
   }
 
-  list.size = Pattern.count;
+  list.size = sparse_linear_algebra::internal::position_count<Pattern>;
 
   return list;
 }
@@ -346,7 +515,8 @@ inline constexpr std::size_t term_count{[] -> std::size_t {
   constexpr const auto &bounds{row_bounds<Rhs>};
   std::size_t result{0};
 
-  for (std::size_t i{0}; i < Lhs.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Lhs>; ++i) {
     const std::size_t row{Lhs.positions[i].column};
 
     result += bounds[row + 1] - bounds[row];
@@ -372,7 +542,8 @@ template <auto Lhs, auto Rhs> [[nodiscard]] consteval auto reached_columns() {
 
   std::array<row_set, row_count<Rhs>> selected{};
 
-  for (std::size_t i{0}; i < Rhs.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Rhs>; ++i) {
     const auto [row, column]{Rhs.positions[i]};
 
     selected[row][column / 64] |= std::uint64_t{1} << (column % 64);
@@ -380,7 +551,8 @@ template <auto Lhs, auto Rhs> [[nodiscard]] consteval auto reached_columns() {
 
   std::array<row_set, row_count<Lhs>> result{};
 
-  for (std::size_t i{0}; i < Lhs.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<Lhs>; ++i) {
     const auto [row, inner]{Lhs.positions[i]};
 
     for (std::size_t word{0}; word < word_count<Rhs>; ++word) {
@@ -431,16 +603,20 @@ template <auto Lhs, auto Rhs> [[nodiscard]] consteval auto product_positions() {
 //! default constant evaluation step limit on large patterns.
 template <auto From, auto To>
 inline constexpr auto projection{[] {
-  std::array<std::size_t, To.count> result{};
+  std::array<std::size_t, sparse_linear_algebra::internal::position_count<To>>
+      result{};
   std::size_t index{0};
 
-  for (std::size_t i{0}; i < To.count; ++i) {
-    while ((index < From.count) and (From.positions[index] < To.positions[i])) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<To>; ++i) {
+    while ((index < sparse_linear_algebra::internal::position_count<From>) and
+           (From.positions[index] < To.positions[i])) {
       ++index;
     }
 
     result[i] =
-        (index < From.count) and (From.positions[index] == To.positions[i])
+        (index < sparse_linear_algebra::internal::position_count<From>) and
+                (From.positions[index] == To.positions[i])
             ? index
             : sparse::absent;
   }
@@ -495,7 +671,8 @@ inline constexpr stored_counts stored_count{[] -> stored_counts {
   constexpr const auto &rhs_indexes{projection<Rhs, To>};
   stored_counts result{};
 
-  for (std::size_t i{0}; i < To.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<To>; ++i) {
     const bool in_lhs{lhs_indexes[i] != sparse::absent};
     const bool in_rhs{rhs_indexes[i] != sparse::absent};
 
@@ -532,7 +709,8 @@ inline constexpr auto stored_terms{[] {
   stored_table<stored_count<Lhs, Rhs, To>> result{};
   stored_counts index{};
 
-  for (std::size_t i{0}; i < To.count; ++i) {
+  for (std::size_t i{0};
+       i < sparse_linear_algebra::internal::position_count<To>; ++i) {
     const term element{
         .result = i, .lhs = lhs_indexes[i], .rhs = rhs_indexes[i]};
     const bool in_lhs{element.lhs != sparse::absent};
@@ -567,7 +745,9 @@ inline constexpr auto dot_terms{[] {
   constexpr std::size_t count{[] -> std::size_t {
     std::size_t result{0};
 
-    for (std::size_t i{0}, j{0}; (i < Lhs.count) && (j < Rhs.count);) {
+    for (std::size_t i{0}, j{0};
+         (i < sparse_linear_algebra::internal::position_count<Lhs>) &&
+         (j < sparse_linear_algebra::internal::position_count<Rhs>);) {
       if (vector_index<Lhs>(i) < vector_index<Rhs>(j)) {
         ++i;
       } else if (vector_index<Rhs>(j) < vector_index<Lhs>(i)) {
@@ -584,7 +764,9 @@ inline constexpr auto dot_terms{[] {
   std::array<term, count> result{};
   std::size_t index{0};
 
-  for (std::size_t i{0}, j{0}; (i < Lhs.count) && (j < Rhs.count);) {
+  for (std::size_t i{0}, j{0};
+       (i < sparse_linear_algebra::internal::position_count<Lhs>) &&
+       (j < sparse_linear_algebra::internal::position_count<Rhs>);) {
     if (vector_index<Lhs>(i) < vector_index<Rhs>(j)) {
       ++i;
     } else if (vector_index<Rhs>(j) < vector_index<Lhs>(i)) {
@@ -1033,6 +1215,220 @@ template <std::floating_point Type>
   }
 
   return estimate;
+}
+
+//! @brief The listed positions of a pattern, a table of their own.
+//!
+//! @details A run-time read of a member of a pattern, a template parameter
+//! object, places the whole object in the program's data, its elements
+//! included: the run-time operations read the tables they need instead.
+template <auto Pattern>
+inline constexpr auto positions_table{[] {
+  std::array<sparse::position, position_count<Pattern>> result{};
+
+  for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+    result[i] = Pattern.positions[i];
+  }
+
+  return result;
+}()};
+
+//! @brief The column of each listed position of a pattern.
+template <auto Pattern>
+inline constexpr auto columns_table{[] {
+  std::array<std::size_t, position_count<Pattern>> result{};
+
+  for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+    result[i] = Pattern.positions[i].column;
+  }
+
+  return result;
+}()};
+
+//! @brief The stored element each listed position of a pattern reads, of
+//! those reading one.
+template <auto Pattern>
+inline constexpr auto slots_table{[] {
+  std::array<std::size_t, position_count<Pattern>> result{};
+
+  for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+    result[i] = Pattern.elements[i].slot;
+  }
+
+  return result;
+}()};
+
+//! @brief How each listed position of a pattern reads its value.
+template <auto Pattern>
+inline constexpr auto elements_table{[] {
+  std::array<sparse::element, position_count<Pattern>> result{};
+
+  for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+    result[i] = Pattern.elements[i];
+  }
+
+  return result;
+}()};
+
+//! @brief The index of a listed position of a pattern, or `absent` for a
+//! position not listed.
+//!
+//! @complexity Logarithmic in the count of listed positions.
+template <auto Pattern>
+[[nodiscard]] constexpr auto listed_index(std::size_t row, std::size_t column)
+    -> std::size_t {
+  constexpr const auto &positions{positions_table<Pattern>};
+  const sparse::position value{row, column};
+  std::size_t first{0};
+  std::size_t size{position_count<Pattern>};
+
+  while (size > 0) {
+    const std::size_t half{size / 2};
+
+    if (positions[first + half] < value) {
+      first += half + 1;
+      size -= half + 1;
+    } else {
+      size = half;
+    }
+  }
+
+  return first < position_count<Pattern> and positions[first] == value
+             ? first
+             : sparse::absent;
+}
+
+//! @brief The value of a listed position of a matrix, of its stored elements:
+//! a structural constant, or a stored element read as its element says.
+template <auto Pattern, typename Type, std::size_t Count>
+[[nodiscard]] constexpr auto read_listed(const std::array<Type, Count> &values,
+                                         std::size_t index) -> Type {
+  static constexpr auto constants{[] {
+    std::array<Type, position_count<Pattern>> result{};
+
+    for (std::size_t i{0}; i < position_count<Pattern>; ++i) {
+      if (Pattern.elements[i].constant) {
+        result[i] = from_integer<Type>(Pattern.elements[i].value);
+      }
+    }
+
+    return result;
+  }()};
+  const sparse::element &value{elements_table<Pattern>[index]};
+
+  if (value.constant) {
+    return constants[index];
+  }
+
+  const Type stored{value.conjugated ? conjugate(values[value.slot])
+                                     : values[value.slot]};
+
+  return value.negated ? -stored : stored;
+}
+
+//! @brief The value of a run-time position of a matrix, of its stored
+//! elements: a structural constant, or a stored element read as its element
+//! says.
+//!
+//! @complexity Logarithmic in the count of listed positions.
+template <auto Pattern, typename Type, std::size_t Count>
+[[nodiscard]] constexpr auto read_at(const std::array<Type, Count> &values,
+                                     std::size_t row, std::size_t column)
+    -> Type {
+  const std::size_t index{listed_index<Pattern>(row, column)};
+
+  return index == sparse::absent ? Type{} : read_listed<Pattern>(values, index);
+}
+
+//! @brief The count of stored elements of a pattern.
+//!
+//! @details Named, for CppCheck, which misparses a member access in a template
+//! argument list.
+template <auto Pattern>
+inline constexpr std::size_t stored_count_of{Pattern.stored};
+
+//! @brief Whether a pattern represents every value of another: its structural
+//! constants are the other's, and the positions sharing one of its stored
+//! elements read the same stored element of the other the same way, relative
+//! to its first position, or the same structural constants.
+//!
+//! @details Between patterns of stored elements of their own only: whether the
+//! other's positions are all listed by the pattern.
+template <auto From, auto To>
+inline constexpr bool is_representable{[] -> bool {
+  if constexpr (From.rows != To.rows or From.columns != To.columns) {
+    return false;
+  } else if constexpr (is_plain<From> and is_plain<To>) {
+    // Whether the other's positions are all listed, by a merge of the
+    // positions, linear rather than a lookup each.
+    std::size_t j{0};
+
+    for (std::size_t i{0}; i < position_count<From>; ++i) {
+      while (j < position_count<To> and To.positions[j] < From.positions[i]) {
+        ++j;
+      }
+
+      if (j == position_count<To> or To.positions[j] != From.positions[i]) {
+        return false;
+      }
+    }
+
+    return true;
+  } else {
+    // A position the other lists and the pattern does not would be lost.
+    for (std::size_t i{0}; i < position_count<From>; ++i) {
+      const sparse::position place{From.positions[i]};
+      const sparse::element target{To.element_at(place.row, place.column)};
+
+      if (target.constant and target.value == 0) {
+        return false;
+      }
+    }
+
+    for (std::size_t i{0}; i < position_count<To>; ++i) {
+      const sparse::position place{To.positions[i]};
+      const sparse::element target{To.elements[i]};
+      const sparse::element source{From.element_at(place.row, place.column)};
+
+      if (target.constant) {
+        if (not source.constant or source.value != target.value) {
+          return false;
+        }
+      } else {
+        const sparse::position first{first_positions<To>[target.slot]};
+        const sparse::element origin{From.element_at(first.row, first.column)};
+
+        if (origin.constant) {
+          const std::int64_t expected{target.negated ? -origin.value
+                                                     : origin.value};
+
+          if (not source.constant or source.value != expected) {
+            return false;
+          }
+        } else if (source.constant or source.slot != origin.slot or
+                   source.negated != (origin.negated != target.negated) or
+                   source.conjugated !=
+                       (origin.conjugated != target.conjugated)) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+}()};
+
+//! @brief The stored elements of a pattern, each the value of its first
+//! position in a matrix of another pattern.
+template <auto To, auto From, typename Type, std::size_t Count,
+          std::size_t... Slots>
+[[nodiscard]] constexpr auto gather(const std::array<Type, Count> &values,
+                                    std::index_sequence<Slots...> slots)
+    -> std::array<Type, To.stored> {
+  static_cast<void>(slots);
+
+  return {read<From, first_positions<To>[Slots].row,
+               first_positions<To>[Slots].column>(values)...};
 }
 } // namespace fcarouge::sparse_linear_algebra::internal
 
